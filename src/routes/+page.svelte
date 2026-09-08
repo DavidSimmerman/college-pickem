@@ -216,6 +216,19 @@
 	);
 	const spreadCount = $derived(shown.filter((g: any) => g.spread_pick).length);
 
+	/** Where this week stands, from the games themselves rather than the calendar. */
+	const stage = $derived(
+		games.length && games.every((g: any) => g.state === 'post')
+			? 'FINAL'
+			: games.some((g: any) => g.state !== 'pre')
+				? 'IN PROGRESS'
+				: data.week === data.current
+					? 'UP NEXT'
+					: data.week < data.current
+						? 'LAST WEEK'
+						: 'AHEAD'
+	);
+
 	const outcome = (g: any) =>
 		mode === 'spread'
 			? gradeSpread(g.spread_pick, g.spread_at ?? g.spread, g.home_score, g.away_score)
@@ -235,12 +248,18 @@
 
 <div class="mx-auto max-w-2xl px-3 pb-24 pt-3">
 	<div class="mb-3 flex items-end justify-between gap-3">
-		<h1 class="display text-[30px] leading-[0.85] text-white">
-			WEEK {data.week}<span style="color:var(--hot)">.</span>
-		</h1>
+		<div>
+			<h1 class="display text-[30px] leading-[0.85] text-white">
+				WEEK {data.week}<span style="color:var(--hot)">.</span>
+			</h1>
+			<!-- Until Wednesday the board opens on the week that just played, so say which
+			     way you are looking: back at a finished week, or ahead at the next one. -->
+			<p class="cond mt-1 text-[12px] tracking-[0.18em]" style="color:{stage === 'FINAL' ? 'var(--ok)' : 'var(--dim)'}">{stage}</p>
+		</div>
 		<div class="flex gap-1 overflow-x-auto" role="tablist" aria-label="Week">
 			{#each data.weeks as w}
 				<a href="?season={data.season}&week={w}" role="tab" aria-selected={w === data.week}
+					title={w < data.current ? `Look back at week ${w}` : w === data.current ? 'This week' : `Ahead to week ${w}`}
 					class="cond shrink-0 border px-2.5 py-1 text-[13px] font-bold tracking-wider transition-colors"
 					style="border-color:{w === data.week ? '#fff' : 'var(--edge)'};background:{w === data.week ? '#fff' : 'transparent'};color:{w === data.week ? '#12141c' : '#9099ad'}"
 				>{w}</a>
@@ -421,17 +440,23 @@
 									{/if}
 									<span class="display block text-[25px] leading-[0.9]">{g[`${side}_abbr`]}</span>
 
-									{#if mode !== 'ml'}
-										<!-- Games of the Week is scored straight up, so both numbers are context
-										     only: shown so you can see who is favoured, never turned into points.
-										     On the slate the price you locked in is the one worth showing; on
-										     spreads the moneyline is never locked, so it stays live. -->
-										{@const priced = mode === 'slate' ? shownOdds : odds}
+									{#if mode === 'spread'}
 										<span class="display mt-1.5 block text-[17px] leading-none">
 											{lineFor(on && g.spread_at != null ? g.spread_at : g.spread, side)}
 										</span>
 										<span class="cond block text-[13px] font-semibold" style="opacity:.6">
-											{priced != null ? fmtOdds(priced) : '—'}
+											{odds != null ? fmtOdds(odds) : '—'}
+										</span>
+									{:else if mode === 'slate'}
+										<!-- Games of the Week is who wins, full stop. No spread on the card:
+										     a line under the name reads as a spread pick, and it is not one. The
+										     price is context only — who is favoured — never turned into points,
+										     and it is the price you locked in once you have picked. -->
+										<span class="display mt-1.5 block text-[17px] leading-none">
+											{shownOdds != null ? fmtOdds(shownOdds) : '—'}
+										</span>
+										<span class="cond block text-[13px] font-semibold" style="opacity:.6">
+											{myLine === null ? 'NO LINE' : myLine < 0 ? 'FAVORED' : myLine > 0 ? 'UNDERDOG' : 'EVEN'}
 										</span>
 									{:else if myLine !== null}
 										<span class="display mt-1.5 block text-[17px] leading-none">
@@ -457,7 +482,9 @@
 										<span class="display absolute bottom-2 right-2.5 text-[22px] leading-none"
 											style="opacity:{on ? 1 : 0.75}">{g[`${side}_score`] ?? 0}</span>
 									{/if}
-									{#if res && res !== 'pending'}
+									<!-- The badge belongs to your pick alone: a W on the side you did not
+									     take reads as that team having won. -->
+									{#if on && res && res !== 'pending'}
 										<span class="display absolute right-0 top-0 px-1.5 py-0.5 text-[10px] leading-none"
 											style="background:{res === 'win' ? 'var(--ok)' : res === 'loss' ? 'var(--bad)' : '#6b7488'};color:#0b0d12">
 											{res === 'win' ? 'W' : res === 'loss' ? 'L' : 'PUSH'}{#if mode === 'ml' && myLine !== null}

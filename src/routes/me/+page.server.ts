@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { all, one } from '$lib/server/db';
 import { gradeSpread, gradeMl, spPoints, lineOn, type Side, type Outcome } from '$lib/scoring';
 import { configured } from '$lib/server/google';
+import { defaultWeek } from '$lib/server/week';
 import type { PageServerLoad } from './$types';
 
 type Tally = { w: number; l: number; t: number; pts: number };
@@ -57,10 +58,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.player) redirect(303, '/login');
 	const me = locals.player.id;
 
-	const latest = await one<{ season: number; week: number }>(
-		'SELECT season, week FROM games ORDER BY season DESC, week DESC LIMIT 1');
-	const season = Number(url.searchParams.get('season')) || latest?.season || new Date().getFullYear();
-	const week = Number(url.searchParams.get('week')) || latest?.week || 1;
+	// Same rule as the board: last week until Wednesday, then the week ahead.
+	const home = await defaultWeek();
+	const season = Number(url.searchParams.get('season')) || home.season;
+	const week = Number(url.searchParams.get('week')) || home.week;
 
 	const picksFor = (w: number | null) =>
 		all<Row>(

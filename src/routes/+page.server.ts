@@ -3,20 +3,8 @@ import { all, one } from '$lib/server/db';
 import { scrapeWeek } from '$lib/server/espn';
 import { confName } from '$lib/conferences';
 import { getSlate } from '$lib/server/slate';
+import { currentWeek, defaultWeek } from '$lib/server/week';
 import type { PageServerLoad } from './$types';
-
-/** Week of the next kickoff, falling back to the latest week we have. */
-async function currentWeek(): Promise<{ season: number; week: number }> {
-	const next = await one<{ season: number; week: number }>(
-		`SELECT season, week FROM games WHERE start >= now() - interval '6 hours' ORDER BY start LIMIT 1`
-	);
-	return (
-		next ??
-		(await one<{ season: number; week: number }>(
-			'SELECT season, week FROM games ORDER BY season DESC, week DESC LIMIT 1'
-		)) ?? { season: new Date().getFullYear(), week: 1 }
-	);
-}
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.player) redirect(303, '/login');
@@ -24,9 +12,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const empty = ((await one<{ n: number }>('SELECT COUNT(*) AS n FROM games'))?.n ?? 0) === 0;
 	if (empty) await scrapeWeek().catch((e) => console.error('[espn] initial scrape:', e.message));
 
-	const cur = await currentWeek();
-	const week = Number(url.searchParams.get('week')) || cur.week;
-	const season = Number(url.searchParams.get('season')) || cur.season;
+	// Last week's board until Wednesday, then the week ahead; any week by URL.
+	const [cur, home] = await Promise.all([currentWeek(), defaultWeek()]);
+	const week = Number(url.searchParams.get('week')) || home.week;
+	const season = Number(url.searchParams.get('season')) || home.season;
 
 	// If this week was never fetched, pull it on demand (lines post gradually).
 	const have =
@@ -60,15 +49,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		top25: Math.min(g.home_rank ?? 99, g.away_rank ?? 99) < 26
 	}));
 
-	const weeks = await all<{ week: number }>(
-		'SELECT DISTINCT week FROM games WHERE season = ? ORDER BY week', season);
+	// Every week we have, plus the one coming up even before its games are fetched, so
+	// there is always a tab forward from a week that is being looked back on.
+	const weeks = (await all<{ week: number }>(
+		'SELECT DISTINCT week FROM games WHERE season = ? ORDER BY week', season)).map((w) => w.week);
+	if (cur.season === season && !weeks.includes(cur.week)) weeks.push(cur.week), weeks.sort((a, b) => a - b);
 
 	const watched = (
 		await all<{ team: string }>('SELECT team FROM watches WHERE player_id = ?', locals.player.id)
 	).map((w) => w.team);
 
 	return {
-		games, week, season, weeks: weeks.map((w) => w.week), current: cur.week, watched,
+		games, week, season, weeks, current: cur.week, watched,
 		slate: await getSlate(locals.player.id, season, week)
 	};
 };
