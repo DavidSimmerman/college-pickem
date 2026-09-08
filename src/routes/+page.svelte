@@ -448,15 +448,16 @@
 											{odds != null ? fmtOdds(odds) : '—'}
 										</span>
 									{:else if mode === 'slate'}
-										<!-- Games of the Week is who wins, full stop. No spread on the card:
-										     a line under the name reads as a spread pick, and it is not one. The
-										     price is context only — who is favoured — never turned into points,
-										     and it is the price you locked in once you have picked. -->
+										<!-- Games of the Week is who wins, full stop. The spread and the price
+										     are context only — how big a favourite you are backing — and never
+										     turn into points; the badge comes from gradeMl, not gradeSpread.
+										     The price shown is the one locked in once you have picked. -->
 										<span class="display mt-1.5 block text-[17px] leading-none">
-											{shownOdds != null ? fmtOdds(shownOdds) : '—'}
+											{lineFor(g.spread, side)}
 										</span>
 										<span class="cond block text-[13px] font-semibold" style="opacity:.6">
-											{myLine === null ? 'NO LINE' : myLine < 0 ? 'FAVORED' : myLine > 0 ? 'UNDERDOG' : 'EVEN'}
+											{shownOdds != null ? fmtOdds(shownOdds) : '—'}
+											{#if myLine !== null}<span style="opacity:.7"> · {myLine < 0 ? 'FAVORED' : myLine > 0 ? 'UNDERDOG' : 'EVEN'}</span>{/if}
 										</span>
 									{:else if myLine !== null}
 										<span class="display mt-1.5 block text-[17px] leading-none">
