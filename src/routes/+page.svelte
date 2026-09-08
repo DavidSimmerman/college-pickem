@@ -457,7 +457,6 @@
 										</span>
 										<span class="cond block text-[13px] font-semibold" style="opacity:.6">
 											{shownOdds != null ? fmtOdds(shownOdds) : '—'}
-											{#if myLine !== null}<span style="opacity:.7"> · {myLine < 0 ? 'FAVORED' : myLine > 0 ? 'UNDERDOG' : 'EVEN'}</span>{/if}
 										</span>
 									{:else if myLine !== null}
 										<span class="display mt-1.5 block text-[17px] leading-none">
