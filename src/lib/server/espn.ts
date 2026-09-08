@@ -163,6 +163,23 @@ export async function gamesLive(): Promise<boolean> {
 	return (r?.n ?? 0) > 0;
 }
 
+/**
+ * Weeks that ESPN has moved on from while we still had a game running in them. The
+ * default scoreboard is whatever ESPN calls the current week, and it flips to the next
+ * one on a schedule of ESPN's own — the 2026 Labor Day game was in the fourth quarter
+ * when the feed switched to Week 2 and dropped it, so it sat at 24-24 forever. Anything
+ * that kicked off and never reached final gets its own week fetched until it does.
+ */
+export async function unfinishedWeeks(except: WeekRef): Promise<WeekRef[]> {
+	return all<WeekRef>(
+		`SELECT DISTINCT season, week FROM games
+      WHERE state <> 'post' AND start < now() - interval '30 minutes'
+        AND NOT (season = ? AND week = ?)
+      ORDER BY season, week`,
+		except.season, except.week
+	);
+}
+
 /** Seconds until the next kickoff, or null if nothing is scheduled. */
 export async function secondsToNextKickoff(): Promise<number | null> {
 	const r = await one<{ s: number | null }>(
@@ -188,6 +205,10 @@ export function startScraper() {
 			await migrate(); // first thing the process does: make sure the schema is there
 			const r = await scrapeWeek();
 			console.log(`[espn] wk${r.ref.week} ${r.games} games, ${r.priced} priced`);
+			for (const w of await unfinishedWeeks(r.ref)) {
+				const s = await scrapeWeek(w);
+				console.log(`[espn] wk${s.ref.week} revisited: ${s.games} games still had one unfinished`);
+			}
 		} catch (err) {
 			console.error('[espn] scrape failed:', (err as Error).message); // keep polling; transient
 		}
