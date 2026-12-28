@@ -2,6 +2,7 @@
 	import { lineFor, lineOn, spWin, spLose, spDead, spPoints, fmtOdds, fmtPts, gradeSpread, gradeMl, type Side } from '$lib/scoring';
 	import { confRank } from '$lib/conferences';
 	import { slateScore } from '$lib/slate';
+	import { weekName, weekTab } from '$lib/weeks';
 	import { teamBg, inkOn, haloFilter, TINT } from '$lib/colors';
 	import { invalidateAll } from '$app/navigation';
 
@@ -244,13 +245,13 @@
 	const SORTS = [['time', 'TIME'], ['close', 'CLOSE'], ['best', 'BEST']] as const;
 </script>
 
-<svelte:head><title>Week {data.week} — CFB Pick'em</title></svelte:head>
+<svelte:head><title>{weekName(data.week)} — CFB Pick'em</title></svelte:head>
 
 <div class="mx-auto max-w-2xl px-3 pb-24 pt-3">
 	<div class="mb-3 flex items-end justify-between gap-3">
 		<div>
 			<h1 class="display text-[30px] leading-[0.85] text-white">
-				WEEK {data.week}<span style="color:var(--hot)">.</span>
+				{weekName(data.week).toUpperCase()}<span style="color:var(--hot)">.</span>
 			</h1>
 			<!-- Until Wednesday the board opens on the week that just played, so say which
 			     way you are looking: back at a finished week, or ahead at the next one. -->
@@ -259,10 +260,10 @@
 		<div class="flex gap-1 overflow-x-auto" role="tablist" aria-label="Week">
 			{#each data.weeks as w}
 				<a href="?season={data.season}&week={w}" role="tab" aria-selected={w === data.week}
-					title={w < data.current ? `Look back at week ${w}` : w === data.current ? 'This week' : `Ahead to week ${w}`}
+					title={w < data.current ? `Look back at ${weekName(w).toLowerCase()}` : w === data.current ? 'This week' : `Ahead to ${weekName(w).toLowerCase()}`}
 					class="cond shrink-0 border px-2.5 py-1 text-[13px] font-bold tracking-wider transition-colors"
 					style="border-color:{w === data.week ? '#fff' : 'var(--edge)'};background:{w === data.week ? '#fff' : 'transparent'};color:{w === data.week ? '#12141c' : '#9099ad'}"
-				>{w}</a>
+				>{weekTab(w)}</a>
 			{/each}
 		</div>
 	</div>

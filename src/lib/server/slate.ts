@@ -3,6 +3,7 @@
 
 import { all, one, run } from './db.ts';
 import { buildSlate, SLATE_SIZE, type SlateGame } from '$lib/slate';
+import { BOWLS } from '$lib/weeks';
 
 export type SlateState = {
 	games: any[];
@@ -27,9 +28,13 @@ async function freezeIfReady(season: number, week: number): Promise<boolean> {
 		'SELECT COUNT(*) AS n FROM slate WHERE season = ? AND week = ?', season, week);
 	if (already && already.n > 0) return true;
 
+	// A pick belongs to a game, not to a card, so no game goes on two. And the bowls run for
+	// weeks: a card set part-way through them must not be made of games already played.
 	const rows = await all<SlateGame>(
 		`SELECT id, spread, ml_home, ml_away, home_rank, away_rank, home_conf, away_conf
-       FROM games WHERE season = ? AND week = ?`,
+       FROM games WHERE season = ? AND week = ?
+        AND NOT EXISTS (SELECT 1 FROM slate s WHERE s.game_id = games.id)
+        AND (week <> ${BOWLS} OR (state = 'pre' AND start > now()))`,
 		season, week
 	);
 

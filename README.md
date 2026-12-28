@@ -69,6 +69,10 @@ The poller self-schedules: every **5 minutes** while anything is live or about t
 **hourly** otherwise, and never sleeps past the next kickoff. It runs inside the server
 process (`startScraper()` in `src/lib/server/espn.ts`) — no cron, no external scheduler.
 
+ESPN restarts at week 1 for the postseason, so every bowl and playoff game is filed
+under one week of its own, shown as **Bowls** (`src/lib/weeks.ts`). `node postseason.test.mjs`
+checks that against a fake feed and a throwaway Postgres.
+
 Team colours come from ESPN too, which derives them from each school's logo — so a logo
 is often painted in exactly the colour it sits on. Every logo is measured once against
 the background it will be drawn on; the ones that would disappear get an ink outline

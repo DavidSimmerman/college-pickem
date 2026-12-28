@@ -1,6 +1,7 @@
 import { all, one, run, migrate } from './db.ts';
 import { dominantColor, visibleFraction } from './logo-color.ts';
 import { hasHue, teamBg, teamTint } from '$lib/colors';
+import { BOWLS, fileWeek } from '$lib/weeks';
 
 // Share of a logo's solid pixels that must read against its background before we leave
 // it bare. Below this the mark is painted in the colour behind it and needs an outline.
@@ -27,14 +28,23 @@ export type WeekRef = { season: number; week: number };
  */
 export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: number; priced: number }> {
 	const qs = new URLSearchParams({ groups: '80', limit: '400' });
-	if (ref) qs.set('year', String(ref.season)), qs.set('seasontype', '2'), qs.set('week', String(ref.week));
+	const bowls = ref?.week === BOWLS;
+	if (ref)
+		qs.set('year', String(ref.season)),
+			qs.set('seasontype', bowls ? '3' : '2'),
+			qs.set('week', bowls ? '1' : String(ref.week));
 
 	const res = await fetch(`${API}?${qs}`, { signal: AbortSignal.timeout(20_000) });
 	if (!res.ok) throw new Error(`ESPN ${res.status} ${res.statusText}`);
 	const data = (await res.json()) as any;
 
 	const season: number = data?.season?.year ?? ref?.season ?? new Date().getFullYear();
-	const week: number = data?.week?.number ?? ref?.week ?? 1;
+	const type: number = data?.season?.type ?? (bowls ? 3 : 2);
+	const number: number = data?.week?.number ?? ref?.week ?? 1;
+	const week = fileWeek(type, number);
+	// Once the regular season is over ESPN's front page may be the playoff alone, so ask
+	// for the bowls by name rather than trust it to list them all.
+	if (!ref && week === BOWLS) return scrapeWeek({ season, week });
 	const events: any[] = Array.isArray(data?.events) ? data.events : [];
 
 	const UPSERT = `
@@ -44,7 +54,10 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
       spread, ml_home, ml_away, over_under, venue, tv, odds_frozen, updated_at)
     VALUES (?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?, now())
     ON CONFLICT(id) DO UPDATE SET
-      start=excluded.start, state=excluded.state, detail=excluded.detail,
+      week=excluded.week, start=excluded.start, state=excluded.state, detail=excluded.detail,
+      -- a playoff game is listed as TBD until its teams are known
+      home_abbr=excluded.home_abbr, home_name=excluded.home_name, home_logo=excluded.home_logo,
+      away_abbr=excluded.away_abbr, away_name=excluded.away_name, away_logo=excluded.away_logo,
       home_rank=excluded.home_rank, home_score=excluded.home_score,
       away_rank=excluded.away_rank, away_score=excluded.away_score,
       home_conf=excluded.home_conf, away_conf=excluded.away_conf,
@@ -90,7 +103,8 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
 
 		await run(
 			UPSERT,
-			String(e.id), season, week, String(e.date), state, c.status?.type?.shortDetail ?? null,
+			String(e.id), season, fileWeek(e.season?.type ?? type, e.week?.number ?? number),
+			String(e.date), state, c.status?.type?.shortDetail ?? null,
 			...team(home), ...team(away),
 			spread, mlH, mlA, num(o?.overUnder),
 			c.venue?.fullName ?? null, c.broadcasts?.[0]?.names?.[0] ?? null,
