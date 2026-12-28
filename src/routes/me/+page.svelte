@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fmtOdds, fmtPts, lineFor } from '$lib/scoring';
+	import { weekName, weekTab } from '$lib/weeks';
 	let { data } = $props();
 
 	const et = (iso: string) =>
@@ -23,7 +24,7 @@
 		o === 'win' ? 'var(--ok)' : o === 'loss' ? 'var(--bad)' : o === 'push' ? '#6b7488' : 'var(--dim)';
 </script>
 
-<svelte:head><title>My picks — Week {data.week}</title></svelte:head>
+<svelte:head><title>My picks — {weekName(data.week)}</title></svelte:head>
 
 <div class="mx-auto max-w-2xl px-3 pb-24 pt-3">
 	<div class="mb-3 flex items-end justify-between gap-3">
@@ -35,13 +36,13 @@
 				<a href="?season={data.season}&week={w}" role="tab" aria-selected={w === data.week}
 					class="cond shrink-0 border px-2.5 py-1 text-[13px] font-bold tracking-wider transition-colors"
 					style="border-color:{w === data.week ? '#fff' : 'var(--edge)'};background:{w === data.week ? '#fff' : 'transparent'};color:{w === data.week ? '#12141c' : '#9099ad'}"
-				>{w}</a>
+				>{weekTab(w)}</a>
 			{/each}
 		</div>
 	</div>
 
 	<!-- Week beside season, so a hot week is visible against the body of work. -->
-	{#each [['WEEK ' + data.week, data.thisWeek], ['SEASON', data.season_]] as const as [label, t]}
+	{#each [[weekName(data.week).toUpperCase(), data.thisWeek], ['SEASON', data.season_]] as const as [label, t]}
 		<section class="mb-3">
 			<h2 class="cond mb-1.5 text-[13px] tracking-[0.16em]" style="color:var(--dim)">{label}</h2>
 			<div class="grid grid-cols-3 gap-1.5">

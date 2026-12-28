@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fmtOdds } from '$lib/scoring';
+	import { BOWLS, weekName } from '$lib/weeks';
 	let { data } = $props();
 	const sgn = (n: number) => (n > 0 ? '+' : '') + n.toFixed(2);
 	const peak = $derived(
@@ -89,7 +90,7 @@
 						<span class="w-20 shrink-0 truncate text-xs {p.id === data.me ? 'text-white' : 'text-neutral-400'}">{p.name}</span>
 						<div class="flex h-8 flex-1 items-center gap-0.5">
 							{#each p.byWeek as [wk, v]}
-								<div class="group relative flex h-full flex-1 flex-col justify-center" title="Week {wk}: {sgn(v)}">
+								<div class="group relative flex h-full flex-1 flex-col justify-center" title="{weekName(wk)}: {sgn(v)}">
 									<div class="w-full rounded-sm {v >= 0 ? 'bg-emerald-500/70' : 'bg-red-500/70'}"
 										style="height: {Math.max(8, (Math.abs(v) / peak) * 100)}%"></div>
 								</div>
@@ -110,7 +111,7 @@
 					<span class="size-1.5 shrink-0 rounded-full {l.outcome === 'win' ? 'bg-emerald-500' : l.outcome === 'loss' ? 'bg-red-500' : 'bg-neutral-600'}"></span>
 					{#if l.logo}<img src={l.logo} alt="" class="size-5 shrink-0" loading="lazy" />{/if}
 					<span class="min-w-0 flex-1 truncate text-[13px] text-neutral-300">{l.team} <span class="text-neutral-600">vs {l.opp}</span></span>
-					<span class="shrink-0 font-mono text-[10px] text-neutral-600">wk{l.week} · {l.score}</span>
+					<span class="shrink-0 font-mono text-[10px] text-neutral-600">{l.week === BOWLS ? 'bowls' : `wk${l.week}`} · {l.score}</span>
 					<span class="w-12 shrink-0 text-right font-mono text-[11px] text-neutral-500">{fmtOdds(l.odds)}</span>
 					<span class="w-14 shrink-0 text-right font-mono text-xs tabular-nums {l.pts > 0 ? 'text-emerald-400' : l.pts < 0 ? 'text-red-400' : 'text-neutral-500'}">{sgn(l.pts)}</span>
 				</div>
