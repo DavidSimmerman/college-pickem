@@ -69,8 +69,8 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
       ml_home    = CASE WHEN games.odds_frozen THEN games.ml_home    ELSE COALESCE(excluded.ml_home, games.ml_home) END,
       ml_away    = CASE WHEN games.odds_frozen THEN games.ml_away    ELSE COALESCE(excluded.ml_away, games.ml_away) END,
       over_under = CASE WHEN games.odds_frozen THEN games.over_under ELSE COALESCE(excluded.over_under, games.over_under) END,
-      -- once frozen, always frozen: SQLite's MAX() over 0/1 is OR over booleans here
-      odds_frozen = games.odds_frozen OR excluded.odds_frozen
+      -- once frozen, always frozen, unless the game is called off: a replay gets a new line
+      odds_frozen = excluded.odds_frozen OR (games.odds_frozen AND excluded.state <> 'post')
   `;
 
 	let priced = 0;
@@ -83,7 +83,9 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
 		if (!home || !away) continue;
 
 		const state: string = c.status?.type?.state ?? 'pre';
-		const live = state !== 'pre';
+		// A game called off is 'post' too, at 0-0 but never completed. It has no score to
+		// grade, and no closing line: it may yet be played.
+		const played = state === 'in' || c.status?.type?.completed === true;
 		const o = c.odds?.[0];
 		const spread = num(o?.spread);
 		const mlH = odds(o?.moneyline?.home?.close?.odds ?? o?.moneyline?.home?.open?.odds);
@@ -95,7 +97,7 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
 			t.team?.shortDisplayName ?? t.team?.displayName ?? '?',
 			t.team?.logo ?? null,
 			t.curatedRank?.current ?? 99,
-			live ? num(t.score) : null,
+			played ? num(t.score) : null,
 			num(t.team?.conferenceId),
 			t.team?.color ? `#${t.team.color}` : null,
 			t.team?.alternateColor ? `#${t.team.alternateColor}` : null
@@ -108,7 +110,7 @@ export async function scrapeWeek(ref?: WeekRef): Promise<{ ref: WeekRef; games: 
 			...team(home), ...team(away),
 			spread, mlH, mlA, num(o?.overUnder),
 			c.venue?.fullName ?? null, c.broadcasts?.[0]?.names?.[0] ?? null,
-			live
+			played
 		);
 	}
 	await backfillLogoColors();
@@ -182,12 +184,14 @@ export async function gamesLive(): Promise<boolean> {
  * default scoreboard is whatever ESPN calls the current week, and it flips to the next
  * one on a schedule of ESPN's own — the 2026 Labor Day game was in the fourth quarter
  * when the feed switched to Week 2 and dropped it, so it sat at 24-24 forever. Anything
- * that kicked off and never reached final gets its own week fetched until it does.
+ * that kicked off and never reached final gets its own week fetched until it does. So does
+ * a 0-0 final, which overtime rules out: it is a called-off game we once saved as played.
  */
 export async function unfinishedWeeks(except: WeekRef): Promise<WeekRef[]> {
 	return all<WeekRef>(
 		`SELECT DISTINCT season, week FROM games
-      WHERE state <> 'post' AND start < now() - interval '30 minutes'
+      WHERE ((state <> 'post' AND start < now() - interval '30 minutes')
+          OR (state = 'post' AND home_score = 0 AND away_score = 0))
         AND NOT (season = ? AND week = ?)
       ORDER BY season, week`,
 		except.season, except.week

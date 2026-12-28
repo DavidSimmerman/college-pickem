@@ -367,6 +367,8 @@
 					{@const ac = teamBg(g.away_color, g.away_alt_color, g.away_logo_color)}
 					{@const hc = teamBg(g.home_color, g.home_alt_color, g.home_logo_color)}
 					{@const done = g.state === 'post'}
+					<!-- Canceled or postponed: over as far as this week goes, but never played. -->
+					{@const calledOff = done && g.home_score === null}
 					{@const picked = pickOn(g)}
 					<!-- Out of reach and unanswered: grey the whole card. A game you did pick
 					     keeps its colour so your side and the W/L badge stay readable. -->
@@ -479,7 +481,7 @@
 										<span class="cond mt-1.5 block text-[13px]" style="opacity:.5">NO LINE</span>
 									{/if}
 
-									{#if done || g.state === 'in'}
+									{#if (done && !calledOff) || g.state === 'in'}
 										<span class="display absolute bottom-2 right-2.5 text-[22px] leading-none"
 											style="opacity:{on ? 1 : 0.75}">{g[`${side}_score`] ?? 0}</span>
 									{/if}

@@ -21,6 +21,7 @@ type Row = {
 	week: number;
 	spread: number | null;
 	state: string;
+	detail: string | null;
 	start: string | Date;
 	home_score: number | null;
 	away_score: number | null;
@@ -51,7 +52,7 @@ function tallies(rows: Row[], slateRows: SlateRow[]) {
 	return { spread, ml, gotw };
 }
 
-const GAME_COLS = `g.week, g.spread, g.state, g.start, g.home_score, g.away_score,
+const GAME_COLS = `g.week, g.spread, g.state, g.detail, g.start, g.home_score, g.away_score,
    g.home_abbr, g.away_abbr, g.home_name, g.away_name, g.home_logo, g.away_logo`;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -114,11 +115,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			outcome: o,
 			pts: kind === 'ml' ? spPoints(o, lineOn(line, side)) : null,
 			// Your team's score first: this page is about your pick, not about the venue.
+			// A game called off has no score, so say what became of it instead.
 			score: graded
 				? side === 'home'
 					? `${r.home_score}-${r.away_score}`
 					: `${r.away_score}-${r.home_score}`
-				: null
+				: r.state === 'post' ? r.detail : null
 		};
 	};
 
