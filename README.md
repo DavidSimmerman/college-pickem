@@ -71,8 +71,9 @@ inside the server process (`startScraper()` in `src/lib/server/espn.ts`) — no 
 external scheduler. `node poller.test.mjs` checks the timing against a throwaway Postgres.
 
 ESPN restarts at week 1 for the postseason, so every bowl and playoff game is filed
-under one week of its own, shown as **Bowls** (`src/lib/weeks.ts`). `node postseason.test.mjs`
-checks that against a fake feed and a throwaway Postgres.
+under one week of its own, shown as **Bowls** (`src/lib/weeks.ts`). A canceled or postponed
+game is never graded; if ESPN reschedules it, it moves to its new week and takes a new line.
+`node postseason.test.mjs` checks both against a fake feed and a throwaway Postgres.
 
 Team colours come from ESPN too, which derives them from each school's logo — so a logo
 is often painted in exactly the colour it sits on. Every logo is measured once against
