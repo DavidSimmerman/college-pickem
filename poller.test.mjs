@@ -1,4 +1,5 @@
-// How long the poller sleeps around a kickoff, and that a stalled logo cannot hold it up.
+// How long the poller sleeps around a kickoff, that a stalled logo cannot hold it up, and
+// that it outlives a database that goes away.
 // Touches neither the network nor DATABASE_URL: it starts its own empty Postgres and
 // deletes it afterwards.
 // Run: node poller.test.mjs      (needs the Postgres server binaries installed)
@@ -24,11 +25,18 @@ const pgPort = await new Promise((ok) => {
 	});
 });
 execFileSync(join(bin, 'initdb'), ['-D', dir, '-U', 'pickem', '-A', 'trust', '--no-sync'], { stdio: 'ignore' });
-const server = spawn(
-	join(bin, 'postgres'),
-	['-D', dir, '-p', String(pgPort), '-h', '127.0.0.1', '-c', 'unix_socket_directories=', '-F'],
-	{ stdio: 'ignore' }
-);
+const startPostgres = () =>
+	spawn(
+		join(bin, 'postgres'),
+		['-D', dir, '-p', String(pgPort), '-h', '127.0.0.1', '-c', 'unix_socket_directories=', '-F'],
+		{ stdio: 'ignore' }
+	);
+let server = startPostgres();
+const stopPostgres = () =>
+	new Promise((ok) => {
+		server.once('exit', ok);
+		server.kill('SIGINT'); // drops every open connection and shuts down
+	});
 process.on('exit', () => {
 	server.kill('SIGKILL');
 	rmSync(dir, { recursive: true, force: true });
@@ -77,16 +85,43 @@ const check = async (name, fn) => {
 		console.error('✗', name, '\n   ', e.message.split('\n').slice(0, 6).join('\n    '));
 	}
 };
-for (let i = 0; ; i++) {
-	try {
-		await db.pool.query('SELECT 1');
-		break;
-	} catch (e) {
-		if (i > 100) throw e;
-		await new Promise((r) => setTimeout(r, 100));
+const postgresUp = async () => {
+	for (let i = 0; ; i++) {
+		try {
+			await db.pool.query('SELECT 1');
+			break;
+		} catch (e) {
+			if (i > 100) throw e;
+			await new Promise((r) => setTimeout(r, 100));
+		}
 	}
-}
+};
+await postgresUp();
 await db.migrate();
+
+/** Run one pass of the poller: how many minutes it then sleeps, and what it runs on waking. */
+const pass = (go) =>
+	new Promise((ok, fail) => {
+		const real = globalThis.setTimeout;
+		const done = () => {
+			globalThis.setTimeout = real;
+			process.off('unhandledRejection', crashed);
+		};
+		// left alone, this is what ends the server
+		const crashed = (e) => {
+			done();
+			fail(new Error(`the server would have crashed: ${e.code ?? e.message}`));
+		};
+		process.on('unhandledRejection', crashed);
+		globalThis.setTimeout = (fn, ms, ...rest) => {
+			// the poller never sleeps less than a minute, and nothing else here sleeps that long
+			if (ms < MINUTE) return real(fn, ms, ...rest);
+			done();
+			ok({ mins: ms / MINUTE, wake: fn });
+			return real(() => {}, 0);
+		};
+		go();
+	});
 
 // ---- [state, minutes until kickoff] for every game on file -> minutes until the next check
 const cases = [
@@ -115,18 +150,7 @@ for (const [name, games, want] of cases)
 await check('the running poller comes back in 5 minutes when a kickoff runs late', async () => {
 	await db.run('DELETE FROM games');
 	feed = [event('late', 'pre', -1), event('later', 'pre', 210)];
-	const slept = new Promise((ok) => {
-		const real = globalThis.setTimeout;
-		globalThis.setTimeout = (fn, ms, ...rest) => {
-			// the poller never sleeps less than a minute, and nothing else here sleeps that long
-			if (ms < MINUTE) return real(fn, ms, ...rest);
-			globalThis.setTimeout = real;
-			ok(ms / MINUTE);
-			return real(() => {}, 0);
-		};
-	});
-	espn.startScraper();
-	assert.equal(await slept, 5);
+	assert.equal((await pass(espn.startScraper)).mins, 5);
 });
 
 await check('logo downloads that never answer are given up on', async () => {
@@ -137,6 +161,31 @@ await check('logo downloads that never answer are given up on', async () => {
 	]);
 	assert.ok(done, 'the scrape is still waiting on a logo');
 	assert.equal(logosAsked, 3, 'a dead logo host is not waited on once per team');
+});
+
+// ---- the database goes away, then comes back
+const outage = async (startScraper) => {
+	await db.run('DELETE FROM games');
+	feed = [event('live', 'in', -30)];
+	await stopPostgres();
+	let down;
+	try {
+		down = await pass(startScraper);
+	} finally {
+		server = startPostgres();
+		await postgresUp();
+	}
+	assert.equal(down.mins, 1, 'it looks again in a minute');
+	assert.equal((await pass(down.wake)).mins, 5, 'back to the usual pace');
+	assert.equal((await db.all('SELECT id FROM games')).length, 1, 'and scores are being saved again');
+};
+await check('the poller outlives a database drop and picks up where it left off', () =>
+	outage(espn.startScraper));
+await check('the same when the database is down as the server starts', async () => {
+	vite.moduleGraph.invalidateAll(); // a new process: nothing has reached the database yet
+	const fresh = await vite.ssrLoadModule('/src/lib/server/espn.ts');
+	assert.ok(fresh !== espn);
+	await outage(fresh.startScraper);
 });
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL POLLER CHECKS PASSED');

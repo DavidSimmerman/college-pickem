@@ -174,9 +174,15 @@ CREATE TABLE IF NOT EXISTS picks (
 
 let ready: Promise<void> | null = null;
 
-/** Bring the schema up. Awaited once per process, before the first query runs. */
+/** Bring the schema up. Succeeds once per process, before the first query runs. */
 export function migrate(): Promise<void> {
-	ready ??= pool.query(SCHEMA).then(() => void console.log('[db] schema ready'));
+	ready ??= pool.query(SCHEMA).then(
+		() => void console.log('[db] schema ready'),
+		(err) => {
+			ready = null; // the database was away: let the next caller try again
+			throw err;
+		}
+	);
 	return ready;
 }
 
