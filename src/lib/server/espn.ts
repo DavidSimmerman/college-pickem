@@ -7,6 +7,11 @@ import { BOWLS, fileWeek } from '$lib/weeks';
 // it bare. Below this the mark is painted in the colour behind it and needs an outline.
 const HALO_BELOW = 0.35;
 
+// The poller and the first load of a new week both wait on logo downloads, so one that
+// stalls is dropped, and after a few the host is taken to be down until the next scrape.
+const LOGO_TIMEOUT = 5_000;
+const LOGO_STALLS = 3;
+
 const API = 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard';
 
 /** Missing/blank must be null, never 0 — `Number('')` is 0 and would fake a pick'em line. */
@@ -145,12 +150,13 @@ async function backfillLogoColors(): Promise<void> {
 
 	let done = 0;
 	let haloed = 0;
+	let stalled = 0;
 	for (const r of rows) {
 		// A team's colours barely ever change, so only re-measure when they do.
 		const prev = cached.get(r.logo);
 		if (prev && prev.bg === teamBg(r.color, r.alt, prev.color)) continue;
 		try {
-			const res = await fetch(r.logo);
+			const res = await fetch(r.logo, { signal: AbortSignal.timeout(LOGO_TIMEOUT) });
 			if (!res.ok) continue; // transient: stay uncached so the next scrape retries
 			const png = Buffer.from(await res.arrayBuffer());
 			const derived = hasHue(r.color) || hasHue(r.alt) ? null : dominantColor(png);
@@ -160,19 +166,24 @@ async function backfillLogoColors(): Promise<void> {
 			await run(SAVE, r.logo, derived, bg, on, off);
 			done++;
 			if (on) haloed++;
-		} catch {
+		} catch (err) {
 			// a failed fetch should not poison the cache
+			if ((err as Error).name === 'TimeoutError' && ++stalled === LOGO_STALLS) break;
 		}
 	}
 	if (done) console.log(`[espn] measured ${done} logo(s); ${haloed} need an outline when picked`);
 }
 
-/** Any game currently in progress, or kicking off within the next 15 minutes. */
+/**
+ * Any game in progress, kicking off within the next 15 minutes, or due to have started.
+ * Kickoffs run late, and ESPN says `pre` until the ball is in the air. Six hours covers a
+ * long weather delay without a game that was never played counting forever.
+ */
 export async function gamesLive(): Promise<boolean> {
 	const r = await one<{ n: number }>(
 		`SELECT COUNT(*) AS n FROM games
        WHERE state = 'in'
-          OR (state = 'pre' AND start BETWEEN now() AND now() + interval '15 minutes')`
+          OR (state = 'pre' AND start BETWEEN now() - interval '6 hours' AND now() + interval '15 minutes')`
 	);
 	return (r?.n ?? 0) > 0;
 }
@@ -203,6 +214,16 @@ export async function secondsToNextKickoff(): Promise<number | null> {
 	return r?.s ?? null;
 }
 
+/**
+ * 5 min while anything is live, hourly otherwise — but never sleep past the next
+ * kickoff, or we would freeze a line up to an hour stale as the closing one.
+ */
+export async function minutesToNextPoll(): Promise<number> {
+	const mins = (await gamesLive()) ? 5 : 60;
+	const toKick = await secondsToNextKickoff();
+	return toKick === null ? mins : Math.min(mins, Math.max(1, (toKick - 10 * 60) / 60));
+}
+
 // Module state resets on every dev-server reload but the process does not, so the
 // live timer is parked on globalThis: adopt-and-replace instead of stacking pollers.
 const RUNNING = Symbol.for('cfb-pickem.scraper');
@@ -226,12 +247,7 @@ export function startScraper() {
 		} catch (err) {
 			console.error('[espn] scrape failed:', (err as Error).message); // keep polling; transient
 		}
-		// 5 min while anything is live, hourly otherwise — but never sleep past the
-		// next kickoff, or we would freeze a line up to an hour stale as the closing one.
-		let mins = (await gamesLive()) ? 5 : 60;
-		const toKick = await secondsToNextKickoff();
-		if (toKick !== null) mins = Math.min(mins, Math.max(1, (toKick - 10 * 60) / 60));
-		g[RUNNING] = setTimeout(tick, mins * 60_000);
+		g[RUNNING] = setTimeout(tick, (await minutesToNextPoll()) * 60_000);
 		g[RUNNING].unref?.();
 	};
 	tick();
