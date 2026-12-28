@@ -8,9 +8,9 @@ import type { RequestHandler } from './$types';
 // treats as terminating, so every guard below narrows without a non-null assertion.
 const back: (msg: string) => never = (msg) => redirect(303, `/login?e=${encodeURIComponent(msg)}`);
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 	const wanted = cookies.get('g_state');
-	const link = cookies.get('g_link');
+	const link = !!cookies.get('g_link');
 	cookies.delete('g_state', { path: '/auth/google' });
 	cookies.delete('g_link', { path: '/auth/google' });
 
@@ -21,6 +21,12 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	// A mismatched state means this callback was not started by us: drop it.
 	if (!code || !stateMatches(url.searchParams.get('state') ?? undefined, wanted)) {
 		back('That sign-in link expired. Try again.');
+	}
+	// Anyone can edit their own cookies, so g_link says only that linking was meant. The
+	// account it applies to is the one signed in right now, or none.
+	const linkTo = link ? locals.player : null;
+	if (link && !linkTo) {
+		back('You were signed out before Google finished. Sign in, then connect Google from My Picks.');
 	}
 
 	let profile;
@@ -33,7 +39,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 
 	// A Google-made account gets an unguessable passcode, so the password form can never
 	// match it — there is no password to leak or to reset into.
-	const out = await resolveAccount(profile, link ? Number(link) : null, () =>
+	const out = await resolveAccount(profile, linkTo?.id ?? null, () =>
 		hashPass(randomBytes(32).toString('hex'))
 	);
 	if ('error' in out) back(out.error);
