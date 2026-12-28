@@ -65,9 +65,10 @@ poller snapshots each line while the game is still scheduled and freezes it at k
 that frozen row is the closing line. Picks store the line *you* took, so a later move
 never re-grades your pick.
 
-The poller self-schedules: every **5 minutes** while anything is live or about to kick,
-**hourly** otherwise, and never sleeps past the next kickoff. It runs inside the server
-process (`startScraper()` in `src/lib/server/espn.ts`) — no cron, no external scheduler.
+The poller self-schedules: every **5 minutes** while anything is live, about to kick
+or late to start, **hourly** otherwise, and never sleeps past the next kickoff. It runs
+inside the server process (`startScraper()` in `src/lib/server/espn.ts`) — no cron, no
+external scheduler. `node poller.test.mjs` checks the timing against a throwaway Postgres.
 
 ESPN restarts at week 1 for the postseason, so every bowl and playoff game is filed
 under one week of its own, shown as **Bowls** (`src/lib/weeks.ts`). `node postseason.test.mjs`
