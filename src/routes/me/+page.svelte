@@ -115,7 +115,7 @@
 							<div class="min-w-0 flex-1">
 								<div class="display truncate text-[15px] leading-none text-white">{p.abbr}</div>
 								<div class="cond mt-1 truncate text-[12px] tracking-wider" style="color:var(--dim)">
-									vs {p.opp} · {et(p.start)}
+									vs {p.opp} · {#if p.state === 'in'}<span style="color:var(--hot)">● {p.detail}</span>{:else}{et(p.start)}{/if}
 								</div>
 							</div>
 							<div class="shrink-0 text-right">
@@ -125,12 +125,16 @@
 									{:else}{lineFor(p.line, p.side)}{/if}
 								</div>
 								{#if p.score}
-									<div class="cond mt-1 text-[12px] tracking-wider" style="color:var(--dim)">{p.score}</div>
+									<div class="cond mt-1 text-[12px] tracking-wider" style="color:{p.state === 'in' ? 'var(--hot)' : 'var(--dim)'}">{p.score}</div>
 								{/if}
 							</div>
 							<span class="display flex w-16 shrink-0 items-baseline justify-end gap-1 text-right text-[14px] leading-none"
 								style="color:{outColor(p.outcome)}">
-								{#if p.outcome === 'pending'}<span>—</span>
+								{#if p.covering !== 'pending'}
+									<!-- Only how it stands now, so it never borrows the look of a W or an L. -->
+									<span class="cond text-[11px] tracking-wide"
+										style="color:{p.covering === 'win' ? '#aab2c6' : 'var(--dim)'}">{p.covering === 'win' ? 'COVERING' : p.covering === 'loss' ? 'NOT COVERING' : 'EVEN'}</span>
+								{:else if p.outcome === 'pending'}<span>—</span>
 								{:else if p.outcome === 'push'}<span>PUSH</span>
 								{:else}
 									<span>{p.outcome === 'win' ? 'W' : 'L'}</span>

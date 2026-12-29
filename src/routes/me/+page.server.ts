@@ -94,7 +94,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// A pick the player can still see the shape of before it grades.
 	const shape = (r: Row | SlateRow, kind: string, seed?: number) => {
 		const graded = r.state === 'post' && r.home_score !== null;
+		const live = r.state === 'in';
 		const side = r.side;
+		const home = r.home_score ?? 0, away = r.away_score ?? 0;
 		const o: Outcome = !graded
 			? 'pending'
 			: kind === 'spread'
@@ -116,11 +118,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			pts: kind === 'ml' ? spPoints(o, lineOn(line, side)) : null,
 			// Your team's score first: this page is about your pick, not about the venue.
 			// A game called off has no score, so say what became of it instead.
-			score: graded
-				? side === 'home'
-					? `${r.home_score}-${r.away_score}`
-					: `${r.away_score}-${r.home_score}`
-				: r.state === 'post' ? r.detail : null
+			score: graded || live
+				? side === 'home' ? `${home}-${away}` : `${away}-${home}`
+				: r.state === 'post' ? r.detail : null,
+			detail: live ? r.detail : null,
+			// How the spread stands right now. Kept apart from `outcome` because it can still
+			// change: nothing may count it.
+			covering: live && kind === 'spread' ? gradeSpread(side, line, home, away) : 'pending'
 		};
 	};
 
