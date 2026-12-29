@@ -48,6 +48,11 @@ rather than one corner of the board paying for itself.
 Favorites of 21.5 or more are not offered at all — there is no decision in taking
 one. They grey out, and the server refuses them.
 
+The line above the board shows the best and worst your picks can still come to: finished
+games count for what they scored, called-off ones for nothing. Once every game you picked
+is over it shows the one total. `node moneyline.test.mjs` checks it in a browser against
+a throwaway Postgres.
+
 Every constant lives in `src/lib/scoring.ts`, which carries an assert-based
 self-test covering the table, the flat stake, and the expected value of every line
 on the board:
