@@ -251,7 +251,13 @@ export function startScraper() {
 		} catch (err) {
 			console.error('[espn] scrape failed:', (err as Error).message); // keep polling; transient
 		}
-		g[RUNNING] = setTimeout(tick, (await minutesToNextPoll()) * 60_000);
+		let mins = 1; // no answer from the database: look again in a minute
+		try {
+			mins = await minutesToNextPoll();
+		} catch (err) {
+			console.error('[espn] could not time the next poll:', (err as Error).message);
+		}
+		g[RUNNING] = setTimeout(tick, mins * 60_000);
 		g[RUNNING].unref?.();
 	};
 	tick();
