@@ -1,4 +1,4 @@
-// Bowl season, and games called off, against a fake ESPN feed and a throwaway Postgres.
+// Bowl season, games called off, and games under way, against a fake ESPN feed and a throwaway Postgres.
 // Touches neither the network nor DATABASE_URL: it starts its own empty cluster and
 // deletes it afterwards.
 // Run: node postseason.test.mjs      (needs the Postgres server binaries installed)
@@ -46,11 +46,11 @@ const team = (homeAway, name, score = '21') => ({
 		? { abbreviation: name, shortDisplayName: `${name} State`, logo: `https://logos.test/${name}.png`, conferenceId: '8' }
 		: { abbreviation: 'TBD', shortDisplayName: 'TBD' }
 });
-const event = (id, type, start, state, names, line = -3, { week = 1, scores = [], calledOff } = {}) => ({
+const event = (id, type, start, state, names, line = -3, { week = 1, scores = [], calledOff, detail } = {}) => ({
 	id, date: start, season: { year: SEASON, type }, week: { number: week },
 	competitions: [{
 		competitors: [team('home', names[0], scores[0]), team('away', names[1], scores[1])],
-		status: { type: { state, completed: state === 'post' && !calledOff, shortDetail: calledOff ?? (state === 'post' ? 'Final' : 'Scheduled') } },
+		status: { type: { state, completed: state === 'post' && !calledOff, shortDetail: calledOff ?? detail ?? (state === 'post' ? 'Final' : 'Scheduled') } },
 		odds: names[0] && state === 'pre' ? [{ spread: line }] : undefined
 	}]
 });
@@ -258,6 +258,42 @@ await check('a postponed game moves to its new week and line, then grades', asyn
 	const home = await get('/?week=2', alice.id);
 	assert.match(home, SCORE);
 	assert.match(home, BADGE);
+});
+
+// ---- a game under way. Alice has the home side at -3 and Bob the points, in all three games.
+const underWay = (home, away) =>
+	event('live', 2, day(0), 'in', ['LVH', 'LVA'], -3, { week: 5, scores: [home, away], detail: '13:00 - 3rd' });
+feed.later[5] = [underWay('0', '0')];
+await scrapeWeek({ season: SEASON, week: 5 });
+await db.run("INSERT INTO slate (season, week, game_id, seed) VALUES (?, 5, 'live', 1)", SEASON);
+for (const [p, side] of [[alice.id, 'home'], [bob.id, 'away']]) {
+	for (const kind of ['spread', 'ml'])
+		await db.run("INSERT INTO picks (player_id, game_id, kind, side, spread_at, odds_at) VALUES (?, 'live', ?, ?, -3, -110)", p, kind, side);
+	await db.run("INSERT INTO slate_picks (player_id, game_id, side) VALUES (?, 'live', ?)", p, side);
+	await db.run('INSERT INTO slate_submits (player_id, season, week) VALUES (?, ?, 5)', p, SEASON);
+}
+
+await check('My Picks shows a live game under way, your score first, and counts none of it', async () => {
+	const { load: myPicks } = await vite.ssrLoadModule('/src/routes/me/+page.server.ts');
+	const url = new URL('http://localhost/me?week=5');
+	// Ahead but not covering, then a push, then covering.
+	for (const [home, away, hers, his] of [
+		['20', '18', 'NOT COVERING', 'COVERING'],
+		['21', '18', 'EVEN', 'EVEN'],
+		['24', '18', 'COVERING', 'NOT COVERING']
+	]) {
+		feed.later[5] = [underWay(home, away)];
+		await scrapeWeek({ season: SEASON, week: 5 });
+		for (const [p, score, now] of [[alice.id, `${home}-${away}`, hers], [bob.id, `${away}-${home}`, his]]) {
+			const mine = await get('/me?week=5', p);
+			assert.equal(mine.split(`>${score}<`).length - 1, 3, `${score} on each pick`);
+			assert.equal(mine.split('● 13:00 - 3rd').length - 1, 3, 'the clock on each pick');
+			assert.deepEqual(mine.match(/>(NOT COVERING|COVERING|EVEN)</g), [`>${now}<`], 'only the spread can cover');
+			assert.doesNotMatch(mine, />PUSH<|>W<|>L</);
+			const none = { w: 0, l: 0, t: 0, pts: 0 };
+			assert.deepEqual((await myPicks({ locals: { player: { id: p } }, url })).thisWeek, { spread: none, ml: none, gotw: none });
+		}
+	}
 });
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL POSTSEASON CHECKS PASSED');
