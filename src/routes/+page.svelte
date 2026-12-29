@@ -207,15 +207,21 @@
 			.sort((a: any, z: any) => sunk(a.g) - sunk(z.g) || a.seed - z.seed)
 	);
 
-	const mlPicks = $derived(shown.filter((g: any) => g.ml_pick));
+	// Counted over the whole week, not `shown`: a search hides games, not your picks.
+	const mlPicks = $derived(games.filter((g: any) => g.ml_pick));
+	const spreadCount = $derived(games.filter((g: any) => g.spread_pick).length);
 	const mlLine = (g: any, side: Side) => lineOn(g.ml_spread_at ?? g.spread, side);
-	const upside = $derived(
-		mlPicks.reduce((t: number, g: any) => t + spWin(mlLine(g, g.ml_pick) ?? 0), 0)
-	);
-	const downside = $derived(
-		mlPicks.reduce((t: number, g: any) => t + spLose(mlLine(g, g.ml_pick) ?? 0), 0)
-	);
-	const spreadCount = $derived(shown.filter((g: any) => g.spread_pick).length);
+	/** What the week's moneyline picks come to if every game still to finish goes `rest`.
+	 *  One that is over counts for what it scored, and one called off for nothing. */
+	const mlTotal = (rest: 'win' | 'loss') =>
+		mlPicks.reduce((t: number, g: any) => {
+			const o = g.state === 'post' ? gradeMl(g.ml_pick, g.home_score, g.away_score) : rest;
+			return t + spPoints(o, mlLine(g, g.ml_pick));
+		}, 0);
+	const upside = $derived(mlTotal('win'));
+	const downside = $derived(mlTotal('loss'));
+	const mlSettled = $derived(mlPicks.every((g: any) => g.state === 'post'));
+	const ptsColor = (n: number) => (n > 0 ? 'var(--ok)' : n < 0 ? 'var(--bad)' : '#fff');
 
 	/** Where this week stands, from the games themselves rather than the calendar. */
 	const stage = $derived(
@@ -288,8 +294,12 @@
 		</div>
 		{#if mode === 'ml' && mlPicks.length}
 			<p class="cond mt-1.5 flex justify-between text-[13px] tracking-wider" style="color:var(--dim)">
-				<span>ALL HIT <b style="color:var(--ok)">{fmtPts(upside)}</b></span>
-				<span>ALL MISS <b style="color:var(--bad)">{fmtPts(downside)}</b></span>
+				{#if mlSettled}
+					<span>YOUR WEEK <b style="color:{ptsColor(upside)}">{fmtPts(upside)}</b></span>
+				{:else}
+					<span>ALL HIT <b style="color:{ptsColor(upside)}">{fmtPts(upside)}</b></span>
+					<span>ALL MISS <b style="color:{ptsColor(downside)}">{fmtPts(downside)}</b></span>
+				{/if}
 			</p>
 		{/if}
 		{#if mode === 'slate' && slate.frozen}
